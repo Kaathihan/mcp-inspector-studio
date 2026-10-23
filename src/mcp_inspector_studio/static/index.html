@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCP Inspector Studio</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1>MCP Inspector Studio</h1>
+        <span id="db-badge" class="badge badge-muted">db: loading...</span>
+      </div>
+      <div class="kpi-strip" id="kpi-strip">
+        <div class="kpi"><span class="kpi-label">Events</span><span id="kpi-events" class="kpi-val">-</span></div>
+        <div class="kpi"><span class="kpi-label">Tool Calls</span><span id="kpi-tools" class="kpi-val">-</span></div>
+        <div class="kpi"><span class="kpi-label">Est. Tokens</span><span id="kpi-tokens" class="kpi-val">-</span></div>
+        <div class="kpi"><span class="kpi-label">Duration</span><span id="kpi-duration" class="kpi-val">-</span></div>
+        <div class="kpi"><span class="kpi-label">Errors</span><span id="kpi-errors" class="kpi-val">-</span></div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-seed-demo" class="btn btn-secondary" title="Seed demo trace sessions">Seed Demo</button>
+        <button id="btn-refresh" class="btn btn-secondary" title="Reload sessions">Refresh</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="panel-header">
+          <span>Sessions</span>
+          <span id="session-count" class="badge badge-muted">0</span>
+        </div>
+        <div id="session-list" class="session-list"></div>
+
+        <div class="panel-header filter-header">
+          <span>Event Filters</span>
+        </div>
+        <div class="filters">
+          <label class="filter-label">
+            Method
+            <select id="filter-method">
+              <option value="">All Methods</option>
+              <option value="tools/call">tools/call</option>
+              <option value="resources/read">resources/read</option>
+              <option value="tools/list">tools/list</option>
+              <option value="initialize">initialize</option>
+            </select>
+          </label>
+          <label class="filter-checkbox">
+            <input type="checkbox" id="filter-errors" />
+            <span>Errors only</span>
+          </label>
+        </div>
+      </aside>
+
+      <main class="main-pane">
+        <div class="tabs-bar">
+          <button class="tab-btn active" data-view="waterfall">Waterfall &amp; Timeline</button>
+          <button class="tab-btn" data-view="graph">Execution Graph</button>
+          <span id="active-session-cmd" class="cmd-pill"></span>
+        </div>
+
+        <section id="view-waterfall" class="view-panel active">
+          <div class="table-wrap">
+            <table class="waterfall-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Method</th>
+                  <th>Target</th>
+                  <th>Timeline Waterfall</th>
+                  <th class="num">Latency</th>
+                  <th class="num">Tokens</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="waterfall-body"></tbody>
+            </table>
+          </div>
+          <div id="empty-events" class="empty-state hidden">
+            No events match the current filter.
+          </div>
+        </section>
+
+        <section id="view-graph" class="view-panel">
+          <div class="graph-legend">
+            <span class="legend-item"><i class="dot dot-init"></i> init / meta</span>
+            <span class="legend-item"><i class="dot dot-tool"></i> tools/call</span>
+            <span class="legend-item"><i class="dot dot-resource"></i> resources/read</span>
+            <span class="legend-item"><i class="dot dot-error"></i> error / retry branch</span>
+          </div>
+          <div id="graph-container" class="graph-container">
+            <svg id="execution-graph" xmlns="http://www.w3.org/2000/svg"></svg>
+          </div>
+        </section>
+      </main>
+
+      <aside class="inspector-pane">
+        <div class="panel-header">
+          <span id="inspector-title">Select an event</span>
+          <span id="inspector-status" class="badge badge-muted">-</span>
+        </div>
+
+        <div id="inspector-empty" class="empty-state">
+          Click any row in the Waterfall or node in the Execution Graph to inspect JSON-RPC payloads, edit parameters, and replay.
+        </div>
+
+        <div id="inspector-body" class="inspector-body hidden">
+          <div class="inspector-meta" id="inspector-meta"></div>
+
+          <div class="subtabs-bar">
+            <button class="subtab-btn active" data-subtab="replay">Replay &amp; Diff</button>
+            <button class="subtab-btn" data-subtab="raw">Raw JSON-RPC</button>
+            <button class="subtab-btn" data-subtab="history">Replay History</button>
+          </div>
+
+          <div id="subtab-replay" class="subtab-panel active">
+            <div class="editor-header">
+              <span>Parameters JSON</span>
+              <div class="editor-actions">
+                <button id="btn-format-params" class="btn btn-xs">Format</button>
+                <button id="btn-reset-params" class="btn btn-xs">Reset</button>
+              </div>
+            </div>
+            <textarea id="params-editor" class="json-editor" spellcheck="false"></textarea>
+            <div id="params-error" class="inline-error hidden"></div>
+
+            <div class="replay-controls">
+              <label class="server-mode">
+                <input type="radio" name="server-mode" value="mock" checked />
+                <span>Built-in Mock MCP Server</span>
+              </label>
+              <label class="server-mode">
+                <input type="radio" name="server-mode" value="custom" />
+                <span>Custom Stdio Command</span>
+              </label>
+              <input
+                id="custom-cmd-input"
+                type="text"
+                class="text-input hidden"
+                placeholder='e.g. python3 -m my_mcp_server'
+              />
+              <button id="btn-replay" class="btn btn-primary">Replay Step</button>
+            </div>
+
+            <div id="replay-result" class="replay-result hidden">
+              <div class="replay-summary">
+                <span id="replay-badge" class="badge">-</span>
+                <span id="replay-latency" class="meta-text"></span>
+              </div>
+              <div id="replay-error-box" class="inline-error hidden"></div>
+              <div class="diff-header">
+                <span>Recorded Output</span>
+                <span>Replayed Output</span>
+              </div>
+              <div id="diff-viewer" class="diff-viewer"></div>
+            </div>
+          </div>
+
+          <div id="subtab-raw" class="subtab-panel">
+            <div class="raw-block">
+              <div class="raw-label">Request</div>
+              <pre id="raw-request" class="code-pre"></pre>
+            </div>
+            <div class="raw-block">
+              <div class="raw-label">Recorded Response</div>
+              <pre id="raw-response" class="code-pre"></pre>
+            </div>
+          </div>
+
+          <div id="subtab-history" class="subtab-panel">
+            <div id="history-list" class="history-list"></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
