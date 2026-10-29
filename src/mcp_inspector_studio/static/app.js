@@ -52,11 +52,58 @@
     return data;
   }
 
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function el(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "className") {
+        node.className = v;
+      } else if (k === "textContent") {
+        node.textContent = v;
+      } else if (k === "style" && typeof v === "string") {
+        node.setAttribute("style", v);
+      } else if (k === "dataset" && typeof v === "object") {
+        for (const [dk, dv] of Object.entries(v)) {
+          node.dataset[dk] = dv;
+        }
+      } else if (k.startsWith("on") && typeof v === "function") {
+        node.addEventListener(k.slice(2).toLowerCase(), v);
+      } else {
+        node.setAttribute(k, String(v));
+      }
+    }
+    for (const child of children) {
+      if (child === null || child === undefined || child === false) continue;
+      if (typeof child === "string" || typeof child === "number") {
+        node.appendChild(document.createTextNode(String(child)));
+      } else {
+        node.appendChild(child);
+      }
+    }
+    return node;
+  }
+
+  function svgEl(tag, attrs = {}, ...children) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k.startsWith("on") && typeof v === "function") {
+        node.addEventListener(k.slice(2).toLowerCase(), v);
+      } else {
+        node.setAttribute(k, String(v));
+      }
+    }
+    for (const child of children) {
+      if (child === null || child === undefined || child === false) continue;
+      if (typeof child === "string" || typeof child === "number") {
+        node.appendChild(document.createTextNode(String(child)));
+      } else {
+        node.appendChild(child);
+      }
+    }
+    return node;
   }
 
   async function loadHealth() {
@@ -138,38 +185,48 @@
 
   function renderSessionList() {
     if (state.sessions.length === 0) {
-      els.sessionList.innerHTML =
-        '<div class="empty-state">No trace sessions in DB.<br/>Click <b>Seed Demo</b> above.</div>';
+      els.sessionList.replaceChildren(
+        el(
+          "div",
+          { className: "empty-state" },
+          "No trace sessions in DB.",
+          el("br"),
+          "Click ",
+          el("b", {}, "Seed Demo"),
+          " above."
+        )
+      );
       return;
     }
-    els.sessionList.innerHTML = state.sessions
-      .map((s) => {
+    els.sessionList.replaceChildren(
+      ...state.sessions.map((s) => {
         const activeCls = s.id === state.activeSessionId ? "active" : "";
         const errBadge =
           s.error_count > 0
-            ? `<span class="badge badge-err">${s.error_count} err</span>`
-            : `<span class="badge badge-ok">ok</span>`;
-        return `
-          <div class="session-card ${activeCls}" data-session-id="${escapeHtml(s.id)}">
-            <div class="session-card-top">
-              <span class="session-id">${escapeHtml(s.id)}</span>
-              ${errBadge}
-            </div>
-            <div class="session-meta">
-              <span>${s.event_count} events · ${s.total_tokens} tok</span>
-              <span>${s.duration_ms.toFixed(0)} ms</span>
-            </div>
-          </div>
-        `;
+            ? el("span", { className: "badge badge-err" }, `${s.error_count} err`)
+            : el("span", { className: "badge badge-ok" }, "ok");
+        return el(
+          "div",
+          {
+            className: `session-card ${activeCls}`.trim(),
+            dataset: { sessionId: s.id },
+            onClick: () => loadSessionDetail(s.id),
+          },
+          el(
+            "div",
+            { className: "session-card-top" },
+            el("span", { className: "session-id" }, s.id),
+            errBadge
+          ),
+          el(
+            "div",
+            { className: "session-meta" },
+            el("span", {}, `${s.event_count} events \u00b7 ${s.total_tokens} tok`),
+            el("span", {}, `${s.duration_ms.toFixed(0)} ms`)
+          )
+        );
       })
-      .join("");
-
-    els.sessionList.querySelectorAll(".session-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const sid = card.getAttribute("data-session-id");
-        loadSessionDetail(sid);
-      });
-    });
+    );
   }
 
   function methodBarClass(ev) {
@@ -181,7 +238,7 @@
 
   function renderWaterfall() {
     if (state.events.length === 0) {
-      els.waterfallBody.innerHTML = "";
+      els.waterfallBody.replaceChildren();
       els.emptyEvents.classList.remove("hidden");
       return;
     }
@@ -192,40 +249,49 @@
       ...state.events.map((e) => Number(e.offset_ms || 0) + Number(e.latency_ms || 0))
     );
 
-    els.waterfallBody.innerHTML = state.events
-      .map((ev) => {
+    els.waterfallBody.replaceChildren(
+      ...state.events.map((ev) => {
         const leftPct = Math.min(96, (Number(ev.offset_ms || 0) / maxEnd) * 100);
         const widthPct = Math.max(2, (Number(ev.latency_ms || 0) / maxEnd) * 100);
         const selectedCls = ev.id === state.selectedEventId ? "selected" : "";
         const statusBadge = ev.is_error
-          ? '<span class="badge badge-err">ERR</span>'
-          : '<span class="badge badge-ok">OK</span>';
-        const target = ev.target ? escapeHtml(ev.target) : '<span style="color:var(--text-muted)">—</span>';
+          ? el("span", { className: "badge badge-err" }, "ERR")
+          : el("span", { className: "badge badge-ok" }, "OK");
+        const targetNode = ev.target
+          ? ev.target
+          : el("span", { style: "color:var(--text-muted)" }, "\u2014");
 
-        return `
-          <tr class="${selectedCls}" data-event-id="${ev.id}">
-            <td class="num">${ev.seq}</td>
-            <td><code>${escapeHtml(ev.method)}</code></td>
-            <td>${target}</td>
-            <td>
-              <div class="waterfall-track" title="offset ${ev.offset_ms}ms, latency ${ev.latency_ms}ms">
-                <div class="waterfall-bar ${methodBarClass(ev)}" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%"></div>
-              </div>
-            </td>
-            <td class="num">${ev.latency_ms.toFixed(1)} ms</td>
-            <td class="num">${ev.estimated_tokens}</td>
-            <td>${statusBadge}</td>
-          </tr>
-        `;
+        return el(
+          "tr",
+          {
+            className: selectedCls,
+            dataset: { eventId: String(ev.id) },
+            onClick: () => selectEvent(Number(ev.id)),
+          },
+          el("td", { className: "num" }, String(ev.seq)),
+          el("td", {}, el("code", {}, ev.method)),
+          el("td", {}, targetNode),
+          el(
+            "td",
+            {},
+            el(
+              "div",
+              {
+                className: "waterfall-track",
+                title: `offset ${ev.offset_ms}ms, latency ${ev.latency_ms}ms`,
+              },
+              el("div", {
+                className: `waterfall-bar ${methodBarClass(ev)}`,
+                style: `left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%`,
+              })
+            )
+          ),
+          el("td", { className: "num" }, `${ev.latency_ms.toFixed(1)} ms`),
+          el("td", { className: "num" }, String(ev.estimated_tokens)),
+          el("td", {}, statusBadge)
+        );
       })
-      .join("");
-
-    els.waterfallBody.querySelectorAll("tr").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        const eid = Number(tr.getAttribute("data-event-id"));
-        selectEvent(eid);
-      });
-    });
+    );
   }
 
   function renderGraph() {
@@ -236,8 +302,13 @@
     if (nodes.length === 0) {
       svg.setAttribute("width", "400");
       svg.setAttribute("height", "160");
-      svg.innerHTML =
-        '<text x="20" y="40" fill="#8ea0b8" font-size="13">No execution graph nodes.</text>';
+      svg.replaceChildren(
+        svgEl(
+          "text",
+          { x: "20", y: "40", fill: "#8ea0b8", "font-size": "13" },
+          "No execution graph nodes."
+        )
+      );
       return;
     }
 
@@ -271,50 +342,92 @@
       meta: "#64748b",
     };
 
-    const edgeMarkup = edges
+    const edgeEls = edges
       .map((e) => {
         const a = pos.get(e.source);
         const b = pos.get(e.target);
-        if (!a || !b) return "";
+        if (!a || !b) return null;
         const x1 = a.x + nodeW;
         const y1 = a.y + nodeH / 2;
         const x2 = b.x;
         const y2 = b.y + nodeH / 2;
         const cx = (x1 + x2) / 2;
         const color = e.kind === "retry" || e.kind === "recover" ? "#fbbf24" : "#334155";
-        const dash = e.kind === "retry" || e.kind === "recover" ? 'stroke-dasharray="5,4"' : "";
-        return `<path d="M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}" fill="none" stroke="${color}" stroke-width="2" ${dash} />`;
+        const attrs = {
+          d: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`,
+          fill: "none",
+          stroke: color,
+          "stroke-width": "2",
+        };
+        if (e.kind === "retry" || e.kind === "recover") {
+          attrs["stroke-dasharray"] = "5,4";
+        }
+        return svgEl("path", attrs);
       })
-      .join("");
+      .filter(Boolean);
 
-    const nodeMarkup = nodes
-      .map((n) => {
-        const p = pos.get(n.id);
-        const isErr = n.status === "error";
-        const isSel = n.event_id === state.selectedEventId;
-        const border = isErr ? "#f87171" : strokeByKind[n.kind] || "#38bdf8";
-        const sw = isSel ? 3 : 1.5;
-        const fill = isSel ? "#172c47" : "#151e2e";
-        const title = escapeHtml(n.label.length > 18 ? n.label.slice(0, 17) + "…" : n.label);
+    const nodeEls = nodes.map((n) => {
+      const p = pos.get(n.id);
+      const isErr = n.status === "error";
+      const isSel = n.event_id === state.selectedEventId;
+      const border = isErr ? "#f87171" : strokeByKind[n.kind] || "#38bdf8";
+      const sw = isSel ? 3 : 1.5;
+      const fill = isSel ? "#172c47" : "#151e2e";
+      const title = n.label.length > 18 ? n.label.slice(0, 17) + "\u2026" : n.label;
 
-        return `
-          <g class="graph-node" data-event-id="${n.event_id}" transform="translate(${p.x}, ${p.y})">
-            <rect width="${nodeW}" height="${nodeH}" rx="8" fill="${fill}" stroke="${border}" stroke-width="${sw}" />
-            <text x="10" y="20" fill="#e5edf7" font-size="12" font-weight="600" font-family="ui-monospace, monospace">#${n.seq} ${title}</text>
-            <text x="10" y="37" fill="#8ea0b8" font-size="10.5">${escapeHtml(n.method)}</text>
-            <text x="10" y="52" fill="${isErr ? "#f87171" : "#34d399"}" font-size="10.5" font-family="ui-monospace, monospace">${n.latency_ms.toFixed(1)}ms · ${n.estimated_tokens} tok</text>
-          </g>
-        `;
-      })
-      .join("");
-
-    svg.innerHTML = edgeMarkup + nodeMarkup;
-    svg.querySelectorAll(".graph-node").forEach((g) => {
-      g.addEventListener("click", () => {
-        const eid = Number(g.getAttribute("data-event-id"));
-        selectEvent(eid);
-      });
+      return svgEl(
+        "g",
+        {
+          class: "graph-node",
+          "data-event-id": String(n.event_id),
+          transform: `translate(${p.x}, ${p.y})`,
+          onClick: () => selectEvent(Number(n.event_id)),
+        },
+        svgEl("rect", {
+          width: String(nodeW),
+          height: String(nodeH),
+          rx: "8",
+          fill,
+          stroke: border,
+          "stroke-width": String(sw),
+        }),
+        svgEl(
+          "text",
+          {
+            x: "10",
+            y: "20",
+            fill: "#e5edf7",
+            "font-size": "12",
+            "font-weight": "600",
+            "font-family": "ui-monospace, monospace",
+          },
+          `#${n.seq} ${title}`
+        ),
+        svgEl(
+          "text",
+          {
+            x: "10",
+            y: "37",
+            fill: "#8ea0b8",
+            "font-size": "10.5",
+          },
+          n.method
+        ),
+        svgEl(
+          "text",
+          {
+            x: "10",
+            y: "52",
+            fill: isErr ? "#f87171" : "#34d399",
+            "font-size": "10.5",
+            "font-family": "ui-monospace, monospace",
+          },
+          `${n.latency_ms.toFixed(1)}ms \u00b7 ${n.estimated_tokens} tok`
+        )
+      );
     });
+
+    svg.replaceChildren(...edgeEls, ...nodeEls);
   }
 
   function clearInspector() {
@@ -344,12 +457,12 @@
     els.inspectorStatus.textContent = ev.is_error ? "ERROR" : "OK";
     els.inspectorStatus.className = ev.is_error ? "badge badge-err" : "badge badge-ok";
 
-    els.inspectorMeta.innerHTML = `
-      <span>latency: ${ev.latency_ms}ms</span>
-      <span>tokens: ${ev.estimated_tokens}</span>
-      <span>req: ${ev.request_bytes}B</span>
-      <span>resp: ${ev.response_bytes}B</span>
-    `;
+    els.inspectorMeta.replaceChildren(
+      el("span", {}, `latency: ${ev.latency_ms}ms`),
+      el("span", {}, `tokens: ${ev.estimated_tokens}`),
+      el("span", {}, `req: ${ev.request_bytes}B`),
+      el("span", {}, `resp: ${ev.response_bytes}B`)
+    );
 
     const params = ev.request && ev.request.params ? ev.request.params : {};
     els.paramsEditor.value = JSON.stringify(params, null, 2);
@@ -366,50 +479,59 @@
 
   function renderHistory(replays) {
     if (replays.length === 0) {
-      els.historyList.innerHTML = '<div class="empty-state">No replays recorded for this event yet.</div>';
+      els.historyList.replaceChildren(
+        el("div", { className: "empty-state" }, "No replays recorded for this event yet.")
+      );
       return;
     }
-    els.historyList.innerHTML = replays
-      .map((r) => {
+    els.historyList.replaceChildren(
+      ...replays.map((r) => {
         const badge = r.error
-          ? '<span class="badge badge-err">ERROR</span>'
+          ? el("span", { className: "badge badge-err" }, "ERROR")
           : r.matched
-          ? '<span class="badge badge-ok">MATCHED</span>'
-          : '<span class="badge badge-warn">DIFF</span>';
-        return `
-          <div class="history-item">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-              ${badge}
-              <span style="font-family:var(--mono);color:var(--text-muted)">${r.latency_ms.toFixed(1)} ms</span>
-            </div>
-            <div style="color:var(--text-muted);font-family:var(--mono);font-size:11px;">
-              cmd: ${escapeHtml((r.server_command || []).join(" "))}
-            </div>
-          </div>
-        `;
+          ? el("span", { className: "badge badge-ok" }, "MATCHED")
+          : el("span", { className: "badge badge-warn" }, "DIFF");
+        return el(
+          "div",
+          { className: "history-item" },
+          el(
+            "div",
+            { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;" },
+            badge,
+            el(
+              "span",
+              { style: "font-family:var(--mono);color:var(--text-muted)" },
+              `${r.latency_ms.toFixed(1)} ms`
+            )
+          ),
+          el(
+            "div",
+            { style: "color:var(--text-muted);font-family:var(--mono);font-size:11px;" },
+            `cmd: ${(r.server_command || []).join(" ")}`
+          )
+        );
       })
-      .join("");
+    );
   }
 
   function renderDiff(diff) {
     const rows = diff.side_by_side || [];
     if (rows.length === 0) {
-      els.diffViewer.innerHTML = '<div class="empty-state">Empty response</div>';
+      els.diffViewer.replaceChildren(el("div", { className: "empty-state" }, "Empty response"));
       return;
     }
-    els.diffViewer.innerHTML = rows
-      .map((row) => {
-        const cls = `diff-${row.type}`;
-        return `
-          <div class="diff-row ${cls}">
-            <span class="diff-ln">${row.left_num ?? ""}</span>
-            <span class="diff-cell diff-left">${escapeHtml(row.left_text)}</span>
-            <span class="diff-ln">${row.right_num ?? ""}</span>
-            <span class="diff-cell diff-right">${escapeHtml(row.right_text)}</span>
-          </div>
-        `;
-      })
-      .join("");
+    els.diffViewer.replaceChildren(
+      ...rows.map((row) =>
+        el(
+          "div",
+          { className: `diff-row diff-${row.type}` },
+          el("span", { className: "diff-ln" }, row.left_num ?? ""),
+          el("span", { className: "diff-cell diff-left" }, row.left_text ?? ""),
+          el("span", { className: "diff-ln" }, row.right_num ?? ""),
+          el("span", { className: "diff-cell diff-right" }, row.right_text ?? "")
+        )
+      )
+    );
   }
 
   async function handleReplay() {

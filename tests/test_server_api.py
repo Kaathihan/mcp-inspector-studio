@@ -91,3 +91,31 @@ def test_http_api_and_static_assets(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         server.store.close()
+
+
+def test_security_headers(tmp_path: Path) -> None:
+    db_path = tmp_path / "headers.db"
+    seed_demo_database(db_path)
+
+    server = create_server(db_path, host="127.0.0.1", port=0)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{port}"
+    expected_csp = (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    )
+
+    try:
+        for path in ("/", "/api/health"):
+            with urllib.request.urlopen(f"{base}{path}", timeout=5) as resp:
+                headers = {k.lower(): v for k, v in resp.headers.items()}
+                assert headers.get("content-security-policy") == expected_csp
+                assert headers.get("x-content-type-options") == "nosniff"
+                assert headers.get("x-frame-options") == "DENY"
+                assert headers.get("referrer-policy") == "no-referrer"
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.store.close()
