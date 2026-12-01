@@ -96,6 +96,16 @@ Seeded 2 session(s) in studio.db
 - `mcp-inspector-studio serve [--host 127.0.0.1] [--port 8090] [--db studio.db]` — Start the local MCP Inspector Studio web server.
 - `mcp-inspector-studio mock-server` — Run the built-in deterministic stdio MCP mock server for replay testing.
 
+## Live UI Screenshot
+
+![mcp-inspector-studio UI](assets/ui-preview.png)
+
+## Runnable Examples
+
+- [examples/demo.sh](examples/demo.sh) — Executable bash script to seed demo trace sessions, start the local studio, list sessions, and replay an event against the built-in mock server.
+- [examples/demo.ps1](examples/demo.ps1) — Windows PowerShell equivalent.
+- [examples/sample-report.md](examples/sample-report.md) — Sample session waterfall and mock replay summary generated from live demo data.
+
 ## Testing
 
 Install development dependencies and run the test suite:
